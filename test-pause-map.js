@@ -1,0 +1,14 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const src = fs.readFileSync('pause-map.js', 'utf8');
+const css = fs.readFileSync('pause-map.css', 'utf8');
+assert.match(src, /Walking/);
+assert.match(src, /Biking/);
+assert.match(src, /Bus/);
+assert.match(src, /AudioContext/);
+assert.match(src, /cache/);
+assert.match(src, /#e6c34a/);
+assert.match(css, /#ff4fa3/);
+assert.doesNotMatch(src + css, /rockstar|gtaiv|grand theft|take-two/i);
+console.log('pause map ok');
