@@ -47,7 +47,12 @@
   const help = document.createElement('p');
   help.className = 'pause-help';
   help.textContent = 'Click or Enter sets the waypoint. Arrows pan. + and − zoom. Esc closes.';
-  frame.append(title, list, readout, help);
+  const news = document.createElement('button');
+  news.type = 'button';
+  news.className = 'pause-news';
+  news.textContent = 'Obituaries & events';
+  news.addEventListener('click', () => { toggle(false); window.cityGuide?.show('news'); blipSound('select'); });
+  frame.append(title, list, news, readout, help);
   const zoom = document.createElement('div');
   zoom.className = 'pause-zoom';
   for (const [mark, delta] of [['+', 1], ['−', -1]]) {

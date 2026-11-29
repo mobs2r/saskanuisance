@@ -178,7 +178,7 @@
  topbar.append(brand,tabs,topRight);
  document.body.prepend(topbar);
  const paneHost=make('div','panes'),panes=new Map(),tabButtons=new Map();
- const TABS=[['near','near'],['route','route'],['bus','bus'],['wifi','wi-fi'],['places','places'],['mail','mail'],['cams','cams'],['city','city'],['signal','signal']];
+ const TABS=[['near','near'],['route','route'],['bus','bus'],['wifi','wi-fi'],['places','places'],['mail','mail'],['cams','cams'],['city','city'],['news','news'],['signal','signal']];
  const paneOpen=new Map();
  for(const[id,label]of TABS){
   const b=button(label,'tab');b.setAttribute('role','tab');b.id='tab-'+id;b.setAttribute('aria-controls','pane-'+id);b.addEventListener('click',()=>show(id));tabs.append(b);tabButtons.set(id,b);
@@ -754,6 +754,35 @@
   make('h3','sub-head','Quick'),linkRow(noticeBtn,...[['wc','washrooms'],['food','late food'],['mail','mail'],['rx','pharmacy'],['gas','gas'],['help','help']].map(([id,label])=>{const b=button(label,'linkish');b.addEventListener('click',()=>{if(id==='mail'){show('mail');return;}show('places');pChips.querySelector('[data-chip="'+id+'"]')?.click();});return b;}))
  );
  paneOpen.set('city',()=>{const fill=()=>trainBox.replaceChildren(trainRows(3),trainLiveLines());fill();refreshTrains(true).then(fill);refreshCounts();roadCount.textContent=closureLayer.getLayers().length+' closures · '+workLayer.getLayers().length+' construction zones on the map';});
+
+ const newsPane=panes.get('news'),newsList=make('div','notice-list'),newsNote=make('p','muted','Public listings load in the background.'),newsChips=make('div','chips');
+ let newsFilter='all',newsItems=[],newsTimer=0;
+ for(const[id,label]of[['all','all'],['obituary','obituaries'],['event','events'],['news','news']]){const b=button(label,'chip');b.dataset.chip=id;b.addEventListener('click',()=>{newsFilter=id;for(const c of newsChips.children)c.setAttribute('aria-pressed',String(c===b));paintNews();});newsChips.append(b);}
+ newsChips.firstChild.setAttribute('aria-pressed','true');
+ function paintNews(){
+  const rows=newsItems.filter(item=>newsFilter==='all'||item.kind===newsFilter);
+  newsList.replaceChildren();
+  if(!rows.length){newsList.append(make('p','muted',newsItems.length?'Nothing in this list.':'Nothing saved yet.'));return;}
+  for(const item of rows){
+   const card=make('article','post'),when=item.date?(()=>{const d=new Date(item.date);return Number.isNaN(d.valueOf())?'':dayFormat.format(d);})():'';
+   card.append(make('p','muted',[item.source,when,item.kind==='obituary'?'obituary':item.kind==='event'?'event':'news'].filter(Boolean).join(' · ')));
+   card.append(make('b','',item.title));
+   if(item.summary)card.append(make('p','',item.summary));
+   const open=button('source','linkish');open.addEventListener('click',()=>api.openNotice?.(item.link).catch(()=>{}));card.append(open);newsList.append(card);
+  }
+ }
+ async function refreshNotices(){
+  if(!api.notices){newsNote.textContent='Listings stay in the desktop app.';return;}
+  try{
+   const data=await api.notices();
+   newsItems=Array.isArray(data?.items)?data.items:[];
+   newsNote.textContent=newsItems.length?(data.status==='stale'?'Showing the saved list. One public feed did not answer.':'From public RSS. Full stories stay on the publisher’s site.'):(data.status==='unavailable'?'Public listings can’t load right now.':'Checking public listings…');
+   paintNews();
+   if(!newsItems.length&&data?.status!=='unavailable'){clearTimeout(newsTimer);newsTimer=setTimeout(()=>{if(current==='news')refreshNotices();},4000);}
+  }catch{newsNote.textContent='Public listings can’t load right now.';}
+ }
+ newsPane.append(head('Obituaries & notable events'),newsNote,newsChips,newsList);
+ paneOpen.set('news',refreshNotices);
 
  let mapBusy=false,infoBusy=false,powerBusy=false;
  async function refreshMapData(){
