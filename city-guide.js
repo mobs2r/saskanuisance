@@ -14,6 +14,30 @@
  const button=(label,cls,title)=>{const b=make('button',cls||'',label);b.type='button';if(title){b.title=title;b.setAttribute('aria-label',title);}return b;};
  const RAD=Math.PI/180;
  const meters=(a,b,c,d)=>{const x=(d-b)*RAD*Math.cos((a+c)/2*RAD),y=(c-a)*RAD;return Math.sqrt(x*x+y*y)*6371000;};
+ const hoods=(Array.isArray(window.YXE_HOODS)?window.YXE_HOODS:[]).filter(h=>h&&typeof h.n==='string'&&Number.isFinite(h.la)&&Number.isFinite(h.lo));
+ const hoodLayer=L.layerGroup().addTo(map);
+ let hoodTimer=0;
+ function paintHoods(){
+  clearTimeout(hoodTimer);
+  hoodTimer=setTimeout(()=>{
+   hoodLayer.clearLayers();
+   if(!hoods.length)return;
+   const z=map.getZoom(),bounds=map.getBounds().pad(.08);
+   const gap=z<13?64:z<15?52:40,cap=z<13?16:z<15?36:70;
+   const placed=[];
+   const core=(h)=>(h.la-52.13)**2+((h.lo+106.67)*0.6)**2;
+   const list=hoods.filter(h=>bounds.contains([h.la,h.lo])&&(z>=13||h.a>=.6)).sort((a,b)=>core(a)-core(b));
+   for(const h of list){
+    if(placed.length>=cap)break;
+    const pt=map.latLngToContainerPoint([h.la,h.lo]);
+    if(placed.some(p=>Math.hypot(p.x-pt.x,p.y-pt.y)<gap))continue;
+    placed.push(pt);
+    const label=h.n.replace(/[&<>]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]));
+    L.marker([h.la,h.lo],{interactive:false,keyboard:false,icon:L.divIcon({className:'hood-label',html:'<span>'+label+'</span>',iconSize:[0,0]})}).addTo(hoodLayer);
+   }
+  },50);
+ }
+ map.on('moveend',paintHoods);map.on('zoomend',paintHoods);paintHoods();
  const dist=m=>!Number.isFinite(m)?'':m<950?Math.max(10,Math.round(m/10)*10)+' m':(m/1000).toFixed(m<9950?1:0)+' km';
  const timeFormat=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,hour:'numeric',minute:'2-digit'});
  const clock=ms=>Number.isFinite(ms)?timeFormat.format(ms).replace(/\s*([ap])\.?\s*m\.?/i,(_,x)=>' '+x.toUpperCase()+'M'):'';
@@ -106,8 +130,8 @@
  const ico=k=>'<svg class="ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">'+(ICON_PATHS[k]||ICON_PATHS.dot)+'</svg>';
  const icoEl=(k,cls)=>{const s=make('span','pin pin-inline '+(cls||''));s.innerHTML=ico(k);return s;};
  const CATS={
-  wifi:{label:'Free Wi-Fi',glyph:'wifi',group:'essentials',on:true},
-  wc:{label:'Washrooms',glyph:'wc',group:'essentials',on:true},
+  wifi:{label:'Free Wi-Fi',glyph:'wifi',group:'essentials'},
+  wc:{label:'Washrooms',glyph:'wc',group:'essentials'},
   wcg:{label:'Gas station washrooms (likely)',glyph:'wc',group:'essentials'},
   water:{label:'Drinking water',glyph:'water',group:'essentials'},
   late:{label:'Late-night food',glyph:'late',group:'essentials'},
@@ -296,7 +320,6 @@
   const g=L.layerGroup(),lines=D.rail?.lines||[];
   for(const y of D.rail?.yards||[])if(Array.isArray(y.p)&&y.p.length>2)L.polygon(y.p,{renderer:lineRenderer,color:'#776',weight:1,fillColor:'#998',fillOpacity:.18,interactive:true}).bindTooltip(y.n||'Rail yard',{sticky:true}).addTo(g);
   for(const l of lines){if(!Array.isArray(l.p)||l.p.length<2)continue;const tip=[l.n,(l.o||'').replaceAll(';',' · ')].filter(Boolean).join(' — ')||'Railway';L.polyline(l.p,{renderer:lineRenderer,color:'#333',weight:4,opacity:.8}).bindTooltip(tip,{sticky:true}).addTo(g);L.polyline(l.p,{renderer:lineRenderer,color:'#fff',weight:2,dashArray:'6 6',opacity:.9,interactive:false}).addTo(g);}
-  for(const c of D.rail?.crossings||[])L.circleMarker([c[0],c[1]],{renderer:lineRenderer,radius:3,color:'#900',weight:1,fillColor:c[2]?'#f33':'#fc3',fillOpacity:1}).bindTooltip(c[2]?'Level crossing (road)':'Level crossing (path)').addTo(g);
   return g;
  }
  function bikeLayer(){const g=L.layerGroup();for(const s of D.bike||[])if(Array.isArray(s.p)&&s.p.length>1)L.polyline(s.p,{renderer:lineRenderer,color:s.l===1?'#2a7':'#5b9',weight:s.l===1?3:2,opacity:.85}).bindTooltip(s.k||'Bike route',{sticky:true}).addTo(g);return g;}
@@ -395,7 +418,7 @@
   buses:{label:'Buses',group:'move',on:true,show:v=>dash.setBusLayerVisible?.(v)},
   stops:{label:'Bus stops',group:'move',on:true,show:v=>dash.setStopLayerVisible?.(v)},
   bike:{label:'Bike routes',group:'move',build:bikeLayer,count:()=>(D.bike||[]).length},
-  rail:{label:'Railways & crossings',group:'move',build:railLayer,count:()=>(D.rail?.crossings||[]).length},
+  rail:{label:'Railways',group:'move',build:railLayer,count:()=>(D.rail?.lines||[]).length},
   via:{label:'VIA Rail (live trains)',group:'move',build:viaLayer},
   scooters:{label:'Bird scooters (live)',group:'move',icon:['scooter','pin-scooter'],layer:scooterLayer,count:()=>scooterData?(scooterData.items.length||'none out'):0},
   brt:{label:'Future rapid transit',group:'move',build:brtLayer,count:()=>(D.brt||[]).length},
@@ -409,9 +432,9 @@
  for(const[id,c]of Object.entries(CATS))LAYERS[id]={label:c.label,group:c.group,on:Boolean(c.on),icon:[c.glyph,'pin-'+id+' pin-'+c.group],build:()=>placeLayer(id),count:()=>(byCat.get(id)||[]).length};
  Object.assign(LAYERS.stops,{icon:['stop','pin-stop pin-move']});Object.assign(LAYERS.via,{icon:['train','pin-via pin-move']});Object.assign(LAYERS.brt,{icon:['brt','pin-brt pin-move']});Object.assign(LAYERS.cams,{icon:['cam','pin-cam pin-watch']});Object.assign(LAYERS.parks,{icon:['tree','pin-park pin-explore']});Object.assign(LAYERS.facilities,{icon:['rec','pin-facility pin-explore']});
  const GROUPS=[['move','Getting around'],['parkgrp','Parking'],['essentials','Essentials'],['errands','Errands'],['shops','Liquor, cannabis & vape'],['explore','Explore'],['watch','Watch']];
- const layerState=Object.assign(Object.fromEntries(Object.entries(LAYERS).map(([k,v])=>[k,Boolean(v.on)])),saved('layers',{}));
+ const layerState=Object.assign(Object.fromEntries(Object.entries(LAYERS).map(([k,v])=>[k,Boolean(v.on)])),saved('layers2',{}));
  function setLayer(id,on){
-  const spec=LAYERS[id];if(!spec)return;layerState[id]=Boolean(on);save('layers',layerState);
+  const spec=LAYERS[id];if(!spec)return;layerState[id]=Boolean(on);save('layers2',layerState);
   if(spec.show)spec.show(Boolean(on)&&(id!=='stops'||map.getZoom()>=14));
   else{if(!spec.layer&&on&&spec.build)spec.layer=spec.build();if(spec.layer){if(on)spec.layer.addTo(map);else map.removeLayer(spec.layer);}}
   const box=document.getElementById('layer-'+id);if(box)box.checked=Boolean(on);
