@@ -34,7 +34,7 @@ function scheduleSync() {
   syncTimer = setTimeout(async () => { await internetClock.sync(); scheduleSync(); }, internetClock.retryDelayMs());
   if (syncTimer.unref) syncTimer.unref();
 }
-let transitProvider=null, weatherProvider=null, cityInfoProvider=null, cityMapProvider=null, saskPowerProvider=null, cityPowerProvider=null;
+let transitProvider=null, weatherProvider=null, cityInfoProvider=null, cityMapProvider=null, saskPowerProvider=null, cityPowerProvider=null, noticesProvider=null;
 const trustedNow=()=>{try{return internetClock.now();}catch{return null;}};
 const bus = new SignalBus();
 let signalReady = null;
@@ -49,8 +49,9 @@ function cityInfoData(){if(!cityInfoProvider){const {CityInfoProvider}=require('
 function cityMapData(){if(!cityMapProvider){const {CityMapProvider}=require('./city-map-provider');cityMapProvider=new CityMapProvider();cityMapProvider.start();}return cityMapProvider;}
 function powerOutageData(){if(!saskPowerProvider){const {SaskPowerProvider}=require('./saskpower-provider');saskPowerProvider=new SaskPowerProvider();saskPowerProvider.start();}return saskPowerProvider;}
 function cityPowerData(){if(!cityPowerProvider){const {CityPowerProvider}=require('./city-power-provider');cityPowerProvider=new CityPowerProvider();}return cityPowerProvider;}
+function noticesData(){if(!noticesProvider){const {NoticesProvider}=require('./notices-provider');noticesProvider=new NoticesProvider({cacheFile:path.join(app.getPath('userData'),'notices-cache.json')});}return noticesProvider;}
 // FIX: clear the sync timer on quit.
-app.on('before-quit',()=>{if(syncTimer)clearTimeout(syncTimer);cameraProbe.stop();bus.stopAll();transitProvider?.stop();weatherProvider?.stop();cityInfoProvider?.stop();cityMapProvider?.stop();saskPowerProvider?.stop();cityPowerProvider?.stop();announcements.stop();});
+app.on('before-quit',()=>{if(syncTimer)clearTimeout(syncTimer);cameraProbe.stop();bus.stopAll();transitProvider?.stop();weatherProvider?.stop();cityInfoProvider?.stop();cityMapProvider?.stop();saskPowerProvider?.stop();cityPowerProvider?.stop();noticesProvider?.stop();announcements.stop();});
 const REMOTE_IMAGES=Object.freeze([
   /^https:\/\/tile\.openstreetmap\.org\/\d{1,2}\/\d+\/\d+\.png$/,
   /^https:\/\/[abc]\.tile\.opentopomap\.org\/\d{1,2}\/\d+\/\d+\.png$/,
@@ -244,6 +245,7 @@ async function start() {
   const captureOffscreen = Boolean(selfTestDir);
   window = new BrowserWindow({title: 'Saskanuisance', icon: path.join(__dirname, 'icon.ico'), width: 1280, height: 860, minWidth: 1000, minHeight: 760, show: !selfTestDir, autoHideMenuBar: true, backgroundColor: '#ffffee', webPreferences: {preload: path.join(__dirname, 'preload.js'), offscreen: captureOffscreen, ...(captureOffscreen ? {backgroundThrottling: false} : {}), contextIsolation: true, nodeIntegration: false, sandbox: true}});
   secureWindow(window);
+  if (!selfTestDir && !receiptFitDir) noticesData().start();
   ipcMain.handle('sample:open-link', async (event,key) => {
     if(!isTrusted(event)) throw new Error('Untrusted request.');
     const links={ofl:'https://openfontlicense.org/open-font-license-official-text/',odbl:'https://opendatacommons.org/licenses/odbl/1-0/',osmCopyright:'https://www.openstreetmap.org/copyright',weatherLicense:'https://eccc-msc.github.io/open-data/licence/readme_en/',license:'https://creativecommons.org/licenses/by/4.0/',ogl:'https://open.canada.ca/en/open-government-licence-canada'};
@@ -278,6 +280,8 @@ async function start() {
   ipcMain.handle('sample:transit:departures',(event,id)=>{if(!isTrusted(event)||typeof id!=='string'||id.length>100)throw Error('Invalid stop.');return transitData().departures(id,{limit:12});});
   ipcMain.handle('sample:weather',event=>{if(!isTrusted(event))throw Error('Untrusted request.');return weatherData().snapshot();});
   ipcMain.handle('sample:city-info',async event=>{if(!isTrusted(event))throw new Error('Untrusted request.');return cityInfoData().refresh();});
+  ipcMain.handle('sample:notices',event=>{if(!isTrusted(event))throw new Error('Untrusted request.');return noticesData().touch();});
+  ipcMain.handle('sample:notices:open',async(event,url)=>{if(!isTrusted(event))throw new Error('Untrusted request.');const {noticeLinkAllowed}=require('./notices-provider');if(!noticeLinkAllowed(url))throw new Error('That listing link is not from a public source this guide uses.');if(selfTestDir)return {ok:true,opened:false};await shell.openExternal(url);return {ok:true};});
   ipcMain.handle('sample:city-map',async event=>{if(!isTrusted(event))throw new Error('Untrusted request.');return cityMapData().refresh();});
   ipcMain.handle('sample:via-live',async event=>{if(!isTrusted(event))throw new Error('Untrusted request.');return liveFeeds().via.get();});
   ipcMain.handle('sample:scooters',async event=>{if(!isTrusted(event))throw new Error('Untrusted request.');return liveFeeds().scooters.get();});

@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('sampleApp', Object.freeze({
   departures: id => ipcRenderer.invoke('sample:transit:departures',id),
   weather: () => ipcRenderer.invoke('sample:weather'),
   cityInfo: () => ipcRenderer.invoke('sample:city-info'),
+  notices: () => ipcRenderer.invoke('sample:notices'),
+  openNotice: url => ipcRenderer.invoke('sample:notices:open', url),
   cityMap: () => ipcRenderer.invoke('sample:city-map'),
   powerOutages: () => ipcRenderer.invoke('sample:power-outages'),
   viaLive: () => ipcRenderer.invoke('sample:via-live'),
