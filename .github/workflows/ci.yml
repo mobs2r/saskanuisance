@@ -19,16 +19,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Compile ReceiptPrint.exe
+      - name: Compile Windows helpers
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          if (-not (Test-Path -LiteralPath $csc)) {
-            $csc = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
-          }
-          & $csc /nologo /optimize+ /out:ReceiptPrint.exe ReceiptPrint.cs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/compile-helpers.ps1
       - run: npm test
       - run: npm run build
 
@@ -42,20 +36,72 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Compile ReceiptPrint.exe
+      - name: Compile Windows helpers
         shell: pwsh
-        run: |
-          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          if (-not (Test-Path -LiteralPath $csc)) {
-            $csc = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
-          }
-          & $csc /nologo /optimize+ /out:ReceiptPrint.exe ReceiptPrint.cs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/compile-helpers.ps1
       - run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Check installer filename
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $expected = "dist\Saskanuisance-Setup-$version.exe"
+          if (-not (Test-Path -LiteralPath $expected)) {
+            Write-Host 'Files in dist:'
+            Get-ChildItem -Recurse dist | Select-Object -ExpandProperty FullName
+            throw "Missing $expected"
+          }
+          Write-Host "Installer: $expected"
       - uses: actions/upload-artifact@v4
         with:
           name: Saskanuisance-Setup
-          path: dist/*.exe
+          path: dist/Saskanuisance-Setup-*.exe
           if-no-files-found: error
+
+  release:
+    name: release
+    needs: [test, dist]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download installer
+        uses: actions/download-artifact@v4
+        with:
+          name: Saskanuisance-Setup
+          path: installer
+      - name: Attach installer to the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF#refs/tags/}"
+          version="${tag#v}"
+          if [[ ! "$version" =~ ^[0-9A-Za-z.+-]+$ ]]; then
+            echo "Refusing tag version: ${version}"
+            exit 1
+          fi
+          mapfile -t matches < <(find installer -type f -name "Saskanuisance-Setup-${version}.exe" | sort)
+          if [[ ${#matches[@]} -ne 1 ]]; then
+            echo "Expected exactly one Saskanuisance-Setup-${version}.exe in the dist artifact."
+            find installer -type f -print
+            exit 1
+          fi
+          installer="${matches[0]}"
+          notes="$(mktemp)"
+          printf '%s\n' \
+            "Windows x64 installer for Saskanuisance ${version}." \
+            "" \
+            "File: Saskanuisance-Setup-${version}.exe" \
+            "" \
+            "See CHANGELOG.md in the repository for this version." \
+            > "$notes"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$installer" --clobber
+          else
+            gh release create "$tag" "$installer" --title "Saskanuisance ${version}" --notes-file "$notes"
+          fi
